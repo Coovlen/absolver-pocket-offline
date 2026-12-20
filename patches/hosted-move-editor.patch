@@ -1,0 +1,312 @@
+# Hosted Absolver Pocket move editor patch
+# Base: hosted source 6f2d27a2a5581f5ce2ce88f50b3846d6aaa0aa44
+# This preserves the feature code; it is not an offline-app deployment.
+diff --git a/app/deck-app.tsx b/app/deck-app.tsx
+index 555a6f8..bf3f204 100644
+--- a/app/deck-app.tsx
++++ b/app/deck-app.tsx
+@@ -51,8 +51,8 @@ import { DeckSyncStatus } from '@/components/pocket/deck-sync-status';
+ import { DeckTransfer } from '@/components/pocket/deck-transfer';
+ import { IS_NATIVE_APP,PUBLIC_SITE_URL,exportJson,copyAppText } from '@/lib/app-runtime';
+ import { DataAccuracyNote, SuggestionsPanel } from '@/components/pocket/suggestions';
+-import {readMoveOverride,writeMoveOverride} from '@/lib/move-overrides';
+-import { editionPath, editionName, weaponName, movesFor, groupMovesByEnding, moveSwapTargets, slotLabel, quadrantNames as QUADRANT_NAMES, availableMovesFor, isMoveAvailable, rulesetOf, BALISTAFREAK_SOURCE, FRAME_DATA_SOURCE, GOJI_FRAME_SOURCE, GOJI_FRAME_SNAPSHOT, STANCES, LABELS, SHORT, MODIFIERS, blankDeck, moveHeight, formatAdv, placedCount, slotOrigin, slotConnections, incomingAttacks, safetyFrameLimit, safetyBase, endStance, hitSide, matchingHitOrigin, matchesMoveCategories, moveSelectionIssue, planMovePlacement, usedMoveSlot, placeMove, removeMove, validateDeck, validateDraft, deckCompatibilityIssues, deckShareUrl, MAX_DECK_NOTES, decodeDeck, sourceNotes, type Deck, type Move, type Stance, type Weapon, type SafetyFilter, type Ruleset } from '@/lib/deck';
++import {readMoveOverride,writeMoveOverride,type MoveSide,type StanceMoveOverride} from '@/lib/move-overrides';
++import { editionPath, editionName, weaponName, movesFor, moveAtStance, groupMovesByEnding, moveSwapTargets, slotLabel, quadrantNames as QUADRANT_NAMES, availableMovesFor, isMoveAvailable, rulesetOf, BALISTAFREAK_SOURCE, FRAME_DATA_SOURCE, GOJI_FRAME_SOURCE, GOJI_FRAME_SNAPSHOT, STANCES, LABELS, SHORT, MODIFIERS, blankDeck, moveHeight, formatAdv, placedCount, slotOrigin, slotConnections, incomingAttacks, safetyFrameLimit, safetyBase, endStance, hitSide, matchingHitOrigin, matchesMoveCategories, moveSelectionIssue, planMovePlacement, usedMoveSlot, placeMove, removeMove, validateDeck, validateDraft, deckCompatibilityIssues, deckShareUrl, MAX_DECK_NOTES, decodeDeck, sourceNotes, type Deck, type Move, type Stance, type Weapon, type SafetyFilter, type Ruleset } from '@/lib/deck';
+ 
+ const draftKey=(ruleset:Ruleset)=>ruleset==='redux'?'absolver-pocket-redux-draft-v1':ruleset==='plus'?'absolver-pocket-plus-draft-v1':'absolver-pocket-draft-v1';
+ const UPDATE_VIEW_KEY='absolver-pocket-update-view-v1';
+@@ -92,14 +92,14 @@ function restoreMoveFilters(filters:ReturnType<typeof useMoveFilters>,saved:unkn
+   if(valid)(setter as (value:unknown)=>void)(value);
+  }
+ }
+-const MoveBrowser=memo(function MoveBrowser({deck,slot,onInspect,onChoose,onNavigate,onUndo,canUndo=false,onRedo,canRedo=false,colors,showType,preferredPreviousSlot,filters,showSearchBar,showEndingJump=false}:{deck:Deck;slot:number|null;onInspect:(m:Move)=>void;onChoose?:(m:Move)=>void;onNavigate?:(slot:number)=>void;onUndo?:()=>void;canUndo?:boolean;onRedo?:()=>void;canRedo?:boolean;colors:boolean;showType:boolean;preferredPreviousSlot?:number|null;showSearchBar:boolean;showEndingJump?:boolean;filters:ReturnType<typeof useMoveFilters>}){
++const MoveBrowser=memo(function MoveBrowser({deck,slot,onInspect,onChoose,onNavigate,onUndo,canUndo=false,onRedo,canRedo=false,colors,showType,preferredPreviousSlot,filters,showSearchBar,showEndingJump=false,showUnavailable=false}:{showUnavailable?:boolean;deck:Deck;slot:number|null;onInspect:(m:Move)=>void;onChoose?:(m:Move)=>void;onNavigate?:(slot:number)=>void;onUndo?:()=>void;canUndo?:boolean;onRedo?:()=>void;canRedo?:boolean;colors:boolean;showType:boolean;preferredPreviousSlot?:number|null;showSearchBar:boolean;showEndingJump?:boolean;filters:ReturnType<typeof useMoveFilters>}){
+  const desktop=useDesktopLayout();
+  const {query:storedQuery,setQuery,style,setStyle,trait,setTrait,sort,setSort,weapon,setWeapon,heights,setHeights,types,setTypes,endings,setEndings,direction,setDirection,catalogStart,setCatalogStart,frameMode,setFrameMode,exact,setExact,min,setMin,max,setMax,safety,setSafety,feintPunish,setFeintPunish,feintMatch,setFeintMatch,feintPrevious,setFeintPrevious,swordOnly,setSwordOnly,onlyNew,setOnlyNew,filtersOpen,setFiltersOpen}=filters;
+  const query=showSearchBar?storedQuery:'';
+  const searchTerm=query.toLowerCase();
+  const edition=rulesetOf(deck),catalogWeapon=slot!==null?deck.weapon:weapon==='all'?undefined:weapon as Weapon;
+- const MOVES=useMemo(()=>availableMovesFor(edition,catalogWeapon),[edition,catalogWeapon]);
+- const STARTUP_FRAMES=useMemo(()=>[...new Set(MOVES.map(m=>m.frames.startup))].sort((a,b)=>a-b),[MOVES]);
++ const MOVES=useMemo(()=>showUnavailable&&slot===null?movesFor(edition).filter(m=>!catalogWeapon||!!m.stance[catalogWeapon]):availableMovesFor(edition,catalogWeapon),[edition,catalogWeapon,showUnavailable,slot]);
++ const STARTUP_FRAMES=useMemo(()=>[...new Set(MOVES.flatMap(m=>[moveAtStance(m).frames.startup,...STANCES.map(stance=>moveAtStance(m,stance).frames.startup)]))].sort((a,b)=>a-b),[MOVES]);
+  const [safetyPreviousSlot,setSafetyPreviousSlot]=useState<number|null>(preferredPreviousSlot??null);
+  const origin=useMemo(()=>slot===null?null:slotOrigin(deck,slot),[deck,slot]);
+  const previousAttacks=useMemo(()=>slot===null?[]:incomingAttacks(deck,slot),[deck,slot]);
+@@ -115,14 +115,26 @@ const MoveBrowser=memo(function MoveBrowser({deck,slot,onInspect,onChoose,onNavi
+  const sortStatField=sort==='damage'?'damage':sort==='range'?'range':sort==='guard-damage'?'staminaDamage':null;
+  const feintSort=sort==='feint-earliest'||sort==='feint-latest';
+  const sortStatLabel=sort==='range'?'Range':sort==='guard-damage'?'Guard damage':'Damage';
+- const filtered=useMemo(()=>pool.filter(m=>(!onlyNew||edition!=='redux'||m.redux?.newToPlus)&&(!swordFilterActive||!m.stance.barehands)&&(!searchTerm||`${m.name} ${m.style} ${m.modifiers.map(x=>MODIFIERS[x]??x).join(' ')}`.toLowerCase().includes(searchTerm))&&!!matchingHitOrigin(m,slot===null?weapon as Weapon|'all':deck.weapon,origin??catalogStart,direction,endings)&&(style==='all'||m.style===style)&&matchesMoveCategories(m,heights,types)&&(trait==='all'||m.modifiers.includes(trait))&&(safetyLimit===null||m.frames.startup<=safetyLimit)&&(!feintActive||matchesFeintPunish(m,feintPreviousMoves,feintPunish,feintMatch))&&(frameMode!=='exact'||exact===''||m.frames.startup===Number(exact))&&(frameMode!=='range'||((min===''||m.frames.startup>=Number(min))&&(max===''||m.frames.startup<=Number(max))))).sort((a,b)=>{
++ const timedPool=useMemo(()=>pool.flatMap(m=>{
++  const selection=origin??catalogStart;
++  const w=slot===null?weapon as Weapon|'all':deck.weapon;
++  const usesFrames=frameMode!=='all'&&(exact!==''||min!==''||max!=='');
++  const matching=STANCES.find(stance=>{
++   if(!matchingHitOrigin(m,w,stance,direction,endings)||(selection!=='all'&&selection!==stance))return false;
++   const {startup}=moveAtStance(m,stance).frames;
++   return (!usesFrames||frameMode!=='exact'||exact===''||startup===Number(exact))&&(!usesFrames||frameMode!=='range'||((min===''||startup>=Number(min))&&(max===''||startup<=Number(max))));
++  });
++  if(!matching)return [];
++  return [moveAtStance(m,selection!=='all'||direction!=='all'||endings.length||usesFrames?matching:null)];
++ }),[pool,origin,catalogStart,slot,weapon,deck.weapon,direction,endings,frameMode,exact,min,max]);
++ const filtered=useMemo(()=>timedPool.filter(m=>(!onlyNew||edition!=='redux'||m.redux?.newToPlus)&&(!swordFilterActive||!m.stance.barehands)&&(!searchTerm||`${m.name} ${m.style} ${m.modifiers.map(x=>MODIFIERS[x]??x).join(' ')}`.toLowerCase().includes(searchTerm))&&!!matchingHitOrigin(m,slot===null?weapon as Weapon|'all':deck.weapon,origin??catalogStart,direction,endings)&&(style==='all'||m.style===style)&&matchesMoveCategories(m,heights,types)&&(trait==='all'||m.modifiers.includes(trait))&&(safetyLimit===null||m.frames.startup<=safetyLimit)&&(!feintActive||matchesFeintPunish(m,feintPreviousMoves,feintPunish,feintMatch))&&(frameMode!=='exact'||exact===''||m.frames.startup===Number(exact))&&(frameMode!=='range'||((min===''||m.frames.startup>=Number(min))&&(max===''||m.frames.startup<=Number(max))))).sort((a,b)=>{
+   let diff;
+   if(feintSort){
+    const first=feintSortPoint(a),second=feintSortPoint(b);
+    diff=(first===undefined?(second===undefined?0:1):second===undefined?-1:sort==='feint-latest'?second-first:first-second)||a.frames.startup-b.frames.startup;
+   }else diff=sortStatField?((b[sortStatField]??-1)-(a[sortStatField]??-1)||a.frames.startup-b.frames.startup):sort==='slowest'?b.frames.startup-a.frames.startup:sort==='hit'?b.frames.advantage.hit-a.frames.advantage.hit:sort==='block'?b.frames.advantage.guard-a.frames.advantage.guard:a.frames.startup-b.frames.startup;
+   return diff||a.name.localeCompare(b.name)||a.id-b.id;
+- }),[pool,onlyNew,edition,swordFilterActive,searchTerm,slot,weapon,deck.weapon,origin,catalogStart,direction,endings,style,heights,types,trait,safetyLimit,feintActive,feintPreviousMoves,feintPunish,feintMatch,frameMode,exact,min,max,sort,sortStatField,feintSort]);
++ }),[timedPool,onlyNew,edition,swordFilterActive,searchTerm,slot,weapon,deck.weapon,origin,catalogStart,direction,endings,style,heights,types,trait,safetyLimit,feintActive,feintPreviousMoves,feintPunish,feintMatch,frameMode,exact,min,max,sort,sortStatField,feintSort]);
+  const missingStatCount=feintSort?filtered.filter(move=>feintSortPoint(move)===undefined).length:sortStatField?filtered.filter(move=>move[sortStatField]===undefined).length:0;
+  const hasFilters=(onlyNew&&edition==='redux')||swordFilterActive||!!query||style!=='all'||trait!=='all'||sort!=='startup'||weapon!=='all'||heights.length>0||types.length>0||endings.length>0||direction!=='all'||catalogStart!=='all'||frameMode!=='all'||safety!=='all'||feintActive;
+  function clearFilters(){setOnlyNew(false);setSwordOnly(false);setDirection('all');setCatalogStart('all');setQuery('');setStyle('all');setHeights([]);setTypes([]);setTrait('all');setEndings([]);setFrameMode('all');setExact('');setMin('');setMax('');setWeapon('all');setSafety('all');setFeintPunish('all');setFeintMatch('all');setFeintPrevious([]);setSort('startup');}
+@@ -131,7 +143,7 @@ const MoveBrowser=memo(function MoveBrowser({deck,slot,onInspect,onChoose,onNavi
+      const fromSlot=slot===null?null:usedMoveSlot(deck,slot,m.id);
+      const issue=slot===null?null:moveSelectionIssue(deck,slot,m.id);
+      const usedLabel=fromSlot===null?'':`Move from ${slotLabel(fromSlot)}`;
+-     const shownOrigin=origin??((direction!=='all'||catalogStart!=='all'||endings.length)?matchingHitOrigin(m,weapon as Weapon|'all',catalogStart,direction,endings):undefined);
++     const shownOrigin=origin??m.pocketOrigin??((direction!=='all'||catalogStart!=='all'||endings.length)?matchingHitOrigin(m,weapon as Weapon|'all',catalogStart,direction,endings):undefined);
+      const shownWeapon=origin?deck.weapon:weapon!=='all'?weapon as Weapon:shownOrigin&&endStance(m,'barehands',shownOrigin)&&(!endings.length||endings.includes(endStance(m,'barehands',shownOrigin)!))?'barehands':'sword';
+      return <CommandItem key={m.id} value={String(m.id)} disabled={!!issue} title={issue??(usedLabel||undefined)} aria-label={`${slot===null?'Inspect':fromSlot!==null?'Move here:':'Equip'} ${m.name}, ${m.frames.startup} frames${fromSlot!==null?`, from ${slotLabel(fromSlot)}`:''}`} onSelect={()=>slot===null?onInspect(m):onChoose?.(m)} className={`move-result move-tile ${issue?'already-used':''}`}>
+       <span className="move-tile-top"><span>{pretty(m.style)}</span><strong>{m.frames.startup}<small>F</small></strong></span>
+@@ -215,27 +227,61 @@ const MoveBrowser=memo(function MoveBrowser({deck,slot,onInspect,onChoose,onNavi
+  </div>;
+ });
+ 
+-function MoveDataEditor({move,ruleset,onClose}:{move:Move;ruleset:Ruleset;onClose:()=>void}){
++const timingFields=[['startup','Startup / first hit'],['hit','Hit advantage'],['guard','Block advantage'],['feint','Feint point']] as const;
++type EditScope='all'|Stance;
++type EditDraft={side:MoveSide|'source';startup:string;hit:string;guard:string;feint:string};
++function editDraft(patch?:StanceMoveOverride):EditDraft{
++ return {side:patch?.side??'source',startup:String(patch?.startup??''),hit:String(patch?.hit??''),guard:String(patch?.guard??''),feint:String(patch?.feint??'')};
++}
++function MoveDataEditor({move,ruleset,onClose,onSaved}:{move:Move;ruleset:Ruleset;onClose:()=>void;onSaved:()=>void}){
+  const existing=readMoveOverride(ruleset,move.id);
+- const [side,setSide]=useState(existing?.side??'source'),[available,setAvailable]=useState(existing?.available!==false),[saving,setSaving]=useState(false);
+- const sourceSide=move.hits??move.side??'source';
++ const [scope,setScope]=useState<EditScope>('all');
++ const [drafts,setDrafts]=useState<Partial<Record<EditScope,EditDraft>>>(()=>({all:editDraft(existing),...Object.fromEntries(STANCES.flatMap(stance=>existing?.quadrants?.[stance]?[[stance,editDraft(existing.quadrants[stance])]]:[]))}));
++ const [available,setAvailable]=useState(existing?.available===false?'hide':existing?.available===true?'show':'source');
++ const [error,setError]=useState('');
++ const draft=drafts[scope]??editDraft();
++ const source=movesFor(ruleset).find(record=>record.id===move.id)??move;
++ const defaultRow=drafts.all;
++ const baselines={startup:source.frames.startup,hit:source.frames.advantage.hit,guard:source.frames.advantage.guard,feint:moveFeintTiming(source).point};
++ const update=(patch:Partial<EditDraft>)=>setDrafts(rows=>({...rows,[scope]:{...(rows[scope]??editDraft()),...patch}}));
++ function parse(row?:EditDraft):StanceMoveOverride{
++  const patch:StanceMoveOverride={};
++  if(!row)return patch;
++  if(row.side!=='source')patch.side=row.side;
++  for(const [key,label] of timingFields){
++   if(!row[key].trim())continue;
++   const value=Number(row[key]);
++   if(!Number.isFinite(value)||Math.abs(value)>1000||(key!=='hit'&&key!=='guard'&&value<0))throw new Error(label+' must be a valid frame value.');
++   patch[key]=value;
++  }
++  return patch;
++ }
+  function save(){
+-  setSaving(true);
+-  const next={...(side!=='source'?{side:side as 'Left'|'Right'|'Both'|'Middle'}:{}),...(available?{}:{available:false})};
+-  writeMoveOverride(ruleset,move.id,next);
+-  window.setTimeout(()=>window.location.reload(),50);
++  try{
++   const quadrants=Object.fromEntries(STANCES.flatMap(stance=>{const patch=parse(drafts[stance]);return Object.keys(patch).length?[[stance,patch]]:[];}));
++   writeMoveOverride(ruleset,move.id,{...parse(drafts.all),...(Object.keys(quadrants).length?{quadrants}:{}),...(available==='source'?{}:{available:available==='show'})});
++   onSaved();
++  }catch(e){setError(e instanceof Error?e.message:'Could not save move settings on this device.');}
+  }
+- return <Dialog open onOpenChange={open=>{if(!open&&!saving)onClose();}}><DialogContent className="move-edit-dialog"><DialogHeader><DialogTitle>Edit {move.name}</DialogTitle><DialogDescription>These settings apply only to the {editionName(ruleset)} move record on this device.</DialogDescription></DialogHeader>
++ return <Dialog open onOpenChange={open=>{if(!open)onClose();}}><DialogContent className="move-edit-dialog" style={{maxHeight:'85dvh',overflowY:'auto'}}>
++  <DialogHeader><DialogTitle>Edit {move.name}</DialogTitle><DialogDescription>{editionName(ruleset)} only. These overrides stay on this browser or installed app; they do not change the game.</DialogDescription></DialogHeader>
++  <label className="field-label" htmlFor="move-edit-scope">Starting quadrant</label>
++  <NativeSelect id="move-edit-scope" className="choice" value={scope} onChange={e=>setScope(e.target.value as EditScope)}><NativeSelectOption value="all">All quadrants (default)</NativeSelectOption>{PICKER_QUADRANTS.map(stance=><NativeSelectOption key={stance} value={stance}>{LABELS[stance]}</NativeSelectOption>)}</NativeSelect>
++  <p className="muted small">Frames use 30 FPS units. Leave a field blank to inherit the {scope==='all'?'source value':'all-quadrants default or source value'}.</p>
++  {timingFields.map(([key,label])=><label key={key} className="field-label">{label}<input className="choice" type="number" step="0.5" placeholder={String((scope!=='all'&&defaultRow?.[key]!==''?defaultRow?.[key]:undefined)??baselines[key]??'Unlisted')} value={draft[key]} onChange={e=>update({[key]:e.target.value})}/></label>)}
+   <label className="field-label" htmlFor="move-edit-side">Hit direction</label>
+-  <NativeSelect id="move-edit-side" className="choice" value={side} disabled={saving} onChange={e=>setSide(e.target.value)}><NativeSelectOption value="source">Use source value ({sourceSide})</NativeSelectOption><NativeSelectOption value="Left">Left</NativeSelectOption><NativeSelectOption value="Right">Right</NativeSelectOption><NativeSelectOption value="Both">Both</NativeSelectOption><NativeSelectOption value="Middle">Middle</NativeSelectOption></NativeSelect>
+-  <label className="move-edit-availability"><input type="checkbox" checked={available} disabled={saving} onChange={e=>setAvailable(e.target.checked)}/>Available in this edition’s move library</label>
+-  <p className="muted small">Turning this off removes the move from selectable results in this edition. Existing deck slots are kept so you can replace them manually.</p>
+-  <div className="folder-dialog-actions"><button type="button" className="secondary-button" disabled={saving} onClick={onClose}>Cancel</button><button type="button" className="primary-button" disabled={saving} onClick={save}>{saving?'Saving…':'Save move settings'}</button></div>
++  <NativeSelect id="move-edit-side" className="choice" value={draft.side} onChange={e=>update({side:e.target.value as EditDraft['side']})}><NativeSelectOption value="source">Use inherited direction</NativeSelectOption>{(['Left','Right','Both','Middle'] as const).map(side=><NativeSelectOption key={side} value={side}>{side}</NativeSelectOption>)}</NativeSelect>
++  <label className="field-label" htmlFor="move-edit-availability">Availability in {editionName(ruleset)}</label>
++  <NativeSelect id="move-edit-availability" className="choice" value={available} onChange={e=>setAvailable(e.target.value)}><NativeSelectOption value="source">Use source availability</NativeSelectOption><NativeSelectOption value="show">Allow in move library</NativeSelectOption><NativeSelectOption value="hide">Hide from move library and deck picker</NativeSelectOption></NativeSelect>
++  <p className="muted small">Hiding a move keeps any existing deck slot. In the library, use Show unavailable moves to edit or restore it.</p>
++  {error&&<p role="alert">{error}</p>}
++  <div className="folder-dialog-actions"><button type="button" className="secondary-button" onClick={()=>{update(editDraft());setError('');}}>Reset this quadrant</button><button type="button" className="secondary-button" onClick={onClose}>Cancel</button><button type="button" className="primary-button" onClick={save}>Save move settings</button></div>
+  </DialogContent></Dialog>;
+ }
+ 
+ export default function DeckApp({ruleset='standard'}:{ruleset?:Ruleset}){
+- const isPlus=ruleset==='plus',isRedux=ruleset==='redux',MOVES=movesFor(ruleset),availableMoves=useMemo(()=>availableMovesFor(ruleset),[ruleset]),DRAFT_KEY=draftKey(ruleset);
++ const [moveRevision,setMoveRevision]=useState(0),[showUnavailable,setShowUnavailable]=useState(false);
++ const isPlus=ruleset==='plus',isRedux=ruleset==='redux',MOVES=movesFor(ruleset),availableMoves=useMemo(()=>availableMovesFor(ruleset),[ruleset,moveRevision]),DRAFT_KEY=draftKey(ruleset);
+  const newDeck=(weapon:Weapon='barehands')=>blankDeck(weapon,ruleset);
+  const pagePath=editionPath(ruleset);
+  const [deck,setDeck]=useState<Deck>(()=>newDeck());const [savedSig,setSavedSig]=useState(()=>signature(deck));const [tab,setTab]=useState('deck');const [slot,setSlot]=useState<number|null>(null);const [inspect,setInspect]=useState<Move|null>(null);const [moveEditOpen,setMoveEditOpen]=useState(false);const [detailOrigin,setDetailOrigin]=useState<Stance>('FRONT_RIGHT');const [detailWeapon,setDetailWeapon]=useState<Weapon>('barehands');
+@@ -477,7 +523,8 @@ export default function DeckApp({ruleset='standard'}:{ruleset?:Ruleset}){
+   if(!local)throw new Error('This deck was removed. Reopen Variations.');
+   return needsCollectionCopy(local)?copyOrMoveToFolder(local,null).deck:local;
+  }
+- const inspectMove=useCallback((m:Move)=>{const current=deckRef.current;setInspect(m);const w=m.stance[current.weapon]?current.weapon:m.stance.barehands?'barehands':'sword';setDetailWeapon(w);setDetailOrigin(slot!==null?slotOrigin(current,slot)!:Object.keys(m.stance[w]||{})[0] as Stance);},[slot]);
++ const detailMove=inspect?moveAtStance(MOVES.find(m=>m.id===inspect.id)??inspect,detailOrigin):null;
++ const inspectMove=useCallback((m:Move)=>{const current=deckRef.current;setInspect(m);const w=m.stance[current.weapon]?current.weapon:m.stance.barehands?'barehands':'sword';setDetailWeapon(w);setDetailOrigin(slot!==null?slotOrigin(current,slot)!:m.pocketOrigin??Object.keys(m.stance[w]||{})[0] as Stance);},[slot]);
+  const equipMove=useCallback((m:Move)=>{
+   if(slot===null)return;
+   try{
+@@ -543,7 +590,7 @@ export default function DeckApp({ruleset='standard'}:{ruleset?:Ruleset}){
+  if(guidelinesOpen)return <div className="guidelines-app-shell"><Toaster richColors theme="dark" position="top-center"/><OfflineStatus visible={false}/><GuidelinesScreen ruleset={ruleset} accountId={syncState?.account?.id} online={online} onBack={()=>setGuidelinesOpen(false)}/></div>;
+  return <div className={`app-shell ${colors?'use-colors':''} ${fittedOverview?'overview-app-shell':slot!==null?'editor-app-shell':'tabbed-app-shell'}`}>
+   <Toaster richColors theme="dark" position="top-center"/>
+-  {inspect&&moveEditOpen&&<MoveDataEditor move={inspect} ruleset={ruleset} onClose={()=>setMoveEditOpen(false)}/>}
++  {inspect&&moveEditOpen&&<MoveDataEditor move={inspect} ruleset={ruleset} onClose={()=>setMoveEditOpen(false)} onSaved={()=>{setMoveEditOpen(false);setMoveRevision(n=>n+1);setInspect(movesFor(ruleset).find(m=>m.id===inspect.id)??null);}}/>}
+   <Tabs value={tab} onValueChange={setTab} className={fittedOverview||slot!==null?'app-tabs-screen':'app-tabs'}>
+    <div className="tab-scroll-area" ref={tabScroll}>
+     {!fittedOverview&&slot===null&&<>
+@@ -560,7 +607,7 @@ export default function DeckApp({ruleset='standard'}:{ruleset?:Ruleset}){
+     <OfflineStatus visible={!fittedOverview&&slot===null} open={offlineOpen} onOpenChange={setOfflineOpen}/>
+     {fittedOverview?<DeckOverviewScreen deck={deck} onUndo={undoMove} canUndo={canUndo} onRedo={redoMove} canRedo={canRedo} controls={moveControls} issues={compatibilityIssues} selectedSlot={overviewSelection} layout={builderOptions.overviewLayout} onSelect={setOverviewSelection} onEdit={openSlot} onLayout={overviewLayout=>updateBuilderOptions({overviewLayout})} onOptions={()=>setSettings(true)} onNotes={()=>setNotesOpen(true)} onFolder={()=>setFolderOpen(true)} onTools={()=>setToolsOpen(true)} onNameChange={name=>setDeck(d=>({...d,name}))} onNameBlur={()=>{if(!deckRef.current.name.trim())setDeck(d=>({...d,name:'Untitled deck'}));}} onWeaponChange={changeWeapon} status={dirty?'Unsaved changes':deck.pendingSync?'Saved on device':deck.deviceId||deck.id?'Saved & synced':'New draft'} onSave={()=>void saveDeck().catch(()=>{})} onSaveCopy={()=>void saveDeck(true).catch(()=>{})} onSavedDecks={()=>setTab('saved')} onVariations={()=>setVariationSource(deckRef.current)} onGuidelines={()=>setGuidelinesOpen(true)} onImport={showImport} onShare={()=>setShare(true)} onNew={()=>protect(()=>openDeck(newDeck(deck.weapon)))} onDelete={confirmDeleteCurrentDeck} onSuggestions={openSuggestions} saving={saving} saveError={saveError} updateAction={<UpdateAppButton beforeReload={prepareAppReload}/>}/>:slot===null?<>
+   <DataAccuracyNote onSuggest={openSuggestions}/>
+-   <TabsContent value="moves" className="catalog-page"><div className="page-heading"><div><span className="eyebrow">THE MOVE LIBRARY</span><h1>Move library</h1></div><span className="count-badge">{availableMoves.length} available moves</span></div><p className="page-description">{isRedux?"Redux 2.9 attack data at 30 FPS. First-hit animation timing is shown on cards; full contact, build-up, per-hit and source fields are available in move details.":isPlus?"Bare-hand and sword stats come from the recorded Plus move panels. Open a move to see historical contact and feint timings in 30 FPS units.":"121 bare-hand records and 76 sword records."} Tap a move to inspect its stats and stance transitions.</p>{isRedux&&<button className="secondary-button" onClick={()=>setSourceOpen(true)}>All extracted stats · {REDUX_CATALOGUE.moves.length} records</button>}<MoveBrowser deck={deck} slot={null} onInspect={inspectMove} colors={colors} showType={showType} filters={catalogFilters} showSearchBar={builderOptions.showSearchBar}/></TabsContent>
++   <TabsContent value="moves" className="catalog-page"><div className="page-heading"><div><span className="eyebrow">THE MOVE LIBRARY</span><h1>Move library</h1></div><span className="count-badge">{availableMoves.length} available moves</span></div><p className="page-description">{isRedux?"Redux 2.9 attack data at 30 FPS. First-hit animation timing is shown on cards; full contact, build-up, per-hit and source fields are available in move details.":isPlus?"Bare-hand and sword stats come from the recorded Plus move panels. Open a move to see historical contact and feint timings in 30 FPS units.":"121 bare-hand records and 76 sword records."} Tap a move to inspect its stats and stance transitions.</p>{isRedux&&<button className="secondary-button" onClick={()=>setSourceOpen(true)}>All extracted stats · {REDUX_CATALOGUE.moves.length} records</button>}<label className="move-edit-availability"><input type="checkbox" checked={showUnavailable} onChange={e=>setShowUnavailable(e.target.checked)}/>Show unavailable moves</label><MoveBrowser key={moveRevision} showUnavailable={showUnavailable} deck={deck} slot={null} onInspect={inspectMove} colors={colors} showType={showType} filters={catalogFilters} showSearchBar={builderOptions.showSearchBar}/></TabsContent>
+    <TabsContent value="saved" className="saved-page"><div className="page-heading"><div><span className="eyebrow">YOUR COLLECTION</span><h1>Saved decks</h1></div><button className="primary-button" onClick={()=>protect(()=>openDeck(newDeck()))}><Plus size={17}/>New deck</button></div>
+ 
+     {loadError&&<div className="error-banner" role="status"><Info size={17}/><div>Device copies are available below. {loadError}{loadError.includes('Sign in')&&<div className="error-actions"><a href={`/signin-with-chatgpt?return_to=${encodeURIComponent(`${pagePath}?tab=saved`)}`} target="_top">Sign in to sync</a></div>}</div></div>}
+@@ -595,7 +642,7 @@ export default function DeckApp({ruleset='standard'}:{ruleset?:Ruleset}){
+      <PinnedSlotContext deck={deck} slot={slot} onNavigate={jumpToSlot} controls={moveControls}/>
+      <PickerScrollContent key={`${slot}-${deck.weapon}`} initialEnding={slotConnections(deck,slot).ending}>
+       <DeckCompatibilityNotice deck={deck} issues={compatibilityIssues} onFix={jumpToSlot}/>
+-      <MoveBrowser deck={deck} slot={slot} onInspect={inspectMove} onChoose={equipMove} onNavigate={jumpToSlot} onUndo={undoMove} canUndo={canUndo} onRedo={redoMove} canRedo={canRedo} colors={colors} showType={showType} preferredPreviousSlot={entrySlot} filters={pickerFilters} showSearchBar={builderOptions.showSearchBar} showEndingJump/>
++      <MoveBrowser key={moveRevision} deck={deck} slot={slot} onInspect={inspectMove} onChoose={equipMove} onNavigate={jumpToSlot} onUndo={undoMove} canUndo={canUndo} onRedo={redoMove} canRedo={canRedo} colors={colors} showType={showType} preferredPreviousSlot={entrySlot} filters={pickerFilters} showSearchBar={builderOptions.showSearchBar} showEndingJump/>
+      </PickerScrollContent>
+     </div>}
+   </SheetContent></Sheet>}
+@@ -605,7 +652,7 @@ export default function DeckApp({ruleset='standard'}:{ruleset?:Ruleset}){
+    <button type="button" className="secondary-button" onClick={()=>setSwapSource(null)}>Cancel</button>
+   </DialogContent></Dialog>}
+   {variationSource&&<DeckVariations onDelete={confirmDeleteDeck} source={variationSource} onClose={closeVariations} onPrepare={prepareVariation} onOpen={d=>{setVariationSource(null);if(deckKey(d)===deckKey(deckRef.current))setTab('deck');else protect(()=>openDeck(d));}} onChange={()=>void syncAll(true)}/>}
+-  <Dialog open={inspect!==null} onOpenChange={open=>{if(!open)setInspect(null);}}><DialogContent className="move-dialog">{inspect&&<><DialogHeader><span className="eyebrow">{pretty(inspect.style)} · {moveHeight(inspect)} {inspect.type}</span><DialogTitle>{inspect.name}</DialogTitle><DialogDescription className="sr-only">Move statistics and stance transitions for the selected game edition.</DialogDescription></DialogHeader><div className="detail-art"><Art move={inspect}/>{inspect.duplicateName&&<span className="record-badge">Source record #{inspect.id+1}</span>}</div><div className="stat-strip"><div><small>{inspect.redux?'FIRST HIT':'STARTUP'}</small><strong>{inspect.frames.startup}<em>F</em></strong></div><div><small>HIT ADV.</small><strong>{formatAdv(inspect.frames.advantage.hit)}<em>F</em></strong></div><div><small>BLOCK ADV.</small><strong>{formatAdv(inspect.frames.advantage.guard)}<em>F</em></strong></div></div><FrameTimings move={inspect}/>{(isRedux||isPlus||inspect.standardStatsFromPlus||inspect.balistafreak)&&<div className="plus-damage-stats"><div><small>Damage</small><strong>{inspect.damage??'Not listed'}</strong></div>{(isRedux||isPlus||inspect.staminaDamage!==undefined)&&<div><small>Stamina damage</small><strong>{inspect.staminaDamage??'Not listed'}</strong></div>}<div><small>Stamina cost</small><strong>{inspect.staminaCost??'Not listed'}</strong></div>{inspect.range!==undefined&&<div><small>Range</small><strong>{inspect.range} m</strong></div>}</div>}<div className="trait-row">{inspect.modifiers.length?inspect.modifiers.map(m=><span className={`trait trait-${m}`} key={m}>{MODIFIERS[m]??m}</span>):<span className="muted">{inspect.propertiesConfirmed===false?'Property unconfirmed':'No special properties listed'}</span>}</div><div className="transition-heading"><span>STANCE TRANSITIONS</span>{slot===null&&<Choice label="Inspect weapon" value={detailWeapon} onChange={w=>{setDetailWeapon(w as Weapon);setDetailOrigin(Object.keys(inspect.stance[w as Weapon]||{})[0] as Stance);}} options={(['barehands','sword',...(isRedux?['wargloves']:[])] as Weapon[]).filter(w=>!!inspect.stance[w]).map(w=>[w,weaponName(w)])}/>}</div><div className="transitions">{Object.entries(inspect.stance[slot!==null?deck.weapon:detailWeapon]||{}).map(([start,end])=><div key={start} className={`transition ${start===(slot!==null?slotOrigin(deck,slot):detailOrigin)?'active':''}`}><StanceMark stance={start as Stance}/><ArrowRight size={15}/><StanceMark stance={end as Stance}/><small className={colors?`side-${hitSide(inspect,start as Stance).toLowerCase()}`:''}>{hitSide(inspect,start as Stance)} hit</small></div>)}</div>{inspect.redux&&<details className="private-mod-detail"><summary>All extracted stats · 30 FPS</summary><PrivateMoveDetails move={inspect.redux} publicCoordinates/></details>}{sourceNotes(inspect).length>0&&<details className="source-notes"><summary><Info size={14}/>Source notes</summary>{sourceNotes(inspect).map(n=><p key={n}>{n}</p>)}</details>}{slot!==null?<button className="primary-button equip-button" disabled={!!moveSelectionIssue(deck,slot,inspect.id)} onClick={()=>equipMove(inspect)}>{moveSelectionIssue(deck,slot,inspect.id)??<><Plus size={18}/>Use this move</>}</button>:<><button className="secondary-button equip-button" onClick={()=>{setInspect(null);setTab('deck');}}>Choose a slot in your deck<ArrowRight size={17}/></button><button type="button" className="secondary-button equip-button" onClick={()=>setMoveEditOpen(true)}><SlidersHorizontal size={17}/>Edit move data</button></>}</>}</DialogContent></Dialog>
++  <Dialog open={inspect!==null} onOpenChange={open=>{if(!open)setInspect(null);}}><DialogContent className="move-dialog">{inspect&&detailMove&&<><DialogHeader><span className="eyebrow">{pretty(inspect.style)} · {moveHeight(inspect)} {inspect.type}</span><DialogTitle>{inspect.name}</DialogTitle><DialogDescription className="sr-only">Move statistics and stance transitions for the selected game edition.</DialogDescription></DialogHeader><div className="detail-art"><Art move={inspect}/>{inspect.duplicateName&&<span className="record-badge">Source record #{inspect.id+1}</span>}</div><div className="stat-strip"><div><small>{inspect.redux?'FIRST HIT':'STARTUP'}</small><strong>{detailMove.frames.startup}<em>F</em></strong></div><div><small>HIT ADV.</small><strong>{formatAdv(detailMove.frames.advantage.hit)}<em>F</em></strong></div><div><small>BLOCK ADV.</small><strong>{formatAdv(detailMove.frames.advantage.guard)}<em>F</em></strong></div></div><FrameTimings move={detailMove}/>{detailMove!==inspect&&detailMove.pocketOverride&&<p className="muted small">Local frame settings may differ from the source measurements below.</p>}{(isRedux||isPlus||inspect.standardStatsFromPlus||inspect.balistafreak)&&<div className="plus-damage-stats"><div><small>Damage</small><strong>{inspect.damage??'Not listed'}</strong></div>{(isRedux||isPlus||inspect.staminaDamage!==undefined)&&<div><small>Stamina damage</small><strong>{inspect.staminaDamage??'Not listed'}</strong></div>}<div><small>Stamina cost</small><strong>{inspect.staminaCost??'Not listed'}</strong></div>{inspect.range!==undefined&&<div><small>Range</small><strong>{inspect.range} m</strong></div>}</div>}<div className="trait-row">{inspect.modifiers.length?inspect.modifiers.map(m=><span className={`trait trait-${m}`} key={m}>{MODIFIERS[m]??m}</span>):<span className="muted">{inspect.propertiesConfirmed===false?'Property unconfirmed':'No special properties listed'}</span>}</div><div className="transition-heading"><span>STANCE TRANSITIONS</span>{slot===null&&<Choice label="Inspect weapon" value={detailWeapon} onChange={w=>{setDetailWeapon(w as Weapon);setDetailOrigin(Object.keys(inspect.stance[w as Weapon]||{})[0] as Stance);}} options={(['barehands','sword',...(isRedux?['wargloves']:[])] as Weapon[]).filter(w=>!!inspect.stance[w]).map(w=>[w,weaponName(w)])}/>}</div><div className="transitions">{Object.entries(inspect.stance[slot!==null?deck.weapon:detailWeapon]||{}).map(([start,end])=><div key={start} role={slot===null?"button":undefined} tabIndex={slot===null?0:undefined} onClick={slot===null?()=>setDetailOrigin(start as Stance):undefined} onKeyDown={slot===null?e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setDetailOrigin(start as Stance);}}:undefined} className={`transition ${start===(slot!==null?slotOrigin(deck,slot):detailOrigin)?'active':''}`}><StanceMark stance={start as Stance}/><ArrowRight size={15}/><StanceMark stance={end as Stance}/><small className={colors?`side-${hitSide(inspect,start as Stance).toLowerCase()}`:''}>{hitSide(inspect,start as Stance)} hit</small></div>)}</div>{inspect.redux&&<details className="private-mod-detail"><summary>All extracted stats · 30 FPS</summary><PrivateMoveDetails move={inspect.redux} publicCoordinates/></details>}{sourceNotes(inspect).length>0&&<details className="source-notes"><summary><Info size={14}/>Source notes</summary>{sourceNotes(inspect).map(n=><p key={n}>{n}</p>)}</details>}{slot!==null?<button className="primary-button equip-button" disabled={!!moveSelectionIssue(deck,slot,inspect.id)} onClick={()=>equipMove(inspect)}>{moveSelectionIssue(deck,slot,inspect.id)??<><Plus size={18}/>Use this move</>}</button>:<><button className="secondary-button equip-button" onClick={()=>{setInspect(null);setTab('deck');}}>Choose a slot in your deck<ArrowRight size={17}/></button><button type="button" className="secondary-button equip-button" onClick={()=>setMoveEditOpen(true)}><SlidersHorizontal size={17}/>Edit move data</button></>}</>}</DialogContent></Dialog>
+   <Dialog open={share} onOpenChange={setShare}><DialogContent><DialogHeader><DialogTitle>Take your deck with you</DialogTitle><DialogDescription>Copy a snapshot link, or export a backup. A link includes the deck’s current moves, name and creator-written notes.</DialogDescription></DialogHeader>{saveBlocked&&<p className="error-text" role="status">Fix mismatched moves before sharing or exporting this deck. Your draft is kept on this device.</p>}<label className="field-label" htmlFor="share-link">Deck link</label><input id="share-link" className="text-input" value={shareLink} readOnly onFocus={e=>e.target.select()}/><button className="primary-button" disabled={!shareLink} onClick={()=>void copyText(shareLink)}><Copy size={17}/>Copy link</button><button className="secondary-button" disabled={saveBlocked} onClick={downloadDeck}><Download size={17}/>Export deck JSON</button><p className="muted small">Anyone with this link can open this deck snapshot. Your saved collection stays private. The link keeps the selected game edition.</p></DialogContent></Dialog>
+   <Dialog open={importOpen} onOpenChange={setImportOpen}><DialogContent><DialogHeader><DialogTitle>Import a combat deck</DialogTitle><DialogDescription>Paste an absolver.dev link, an Absolver Pocket link, a deck code, or exported JSON. Imported moves use this page’s game edition. Edition-specific links preserve their own stats. Older private Redux JSON decks can also be imported.</DialogDescription></DialogHeader><textarea className="text-input import-area" aria-label="Deck link or JSON" value={importText} onChange={e=>{setImportText(e.target.value);setImportError('');}} placeholder="https://absolver.dev/?deck=…"/>{importError&&<p role="alert" className="error-text">{importError}</p>}<button className="primary-button" disabled={!importText.trim()} onClick={importDeck}><Upload size={17}/>Import deck</button></DialogContent></Dialog>
+   <Dialog open={sourceOpen} onOpenChange={setSourceOpen}><DialogContent className="redux-source-dialog"><DialogHeader><DialogTitle>Redux source records</DialogTitle><DialogDescription>All extracted move stats, including running, boss and style abilities.</DialogDescription></DialogHeader><PrivateModLibrary mod="redux" data={REDUX_CATALOGUE} error="" loading={false} onRetry={()=>{}} local={false} publicData/></DialogContent></Dialog>
+diff --git a/lib/deck.ts b/lib/deck.ts
+index 8acf447..8c010f8 100644
+--- a/lib/deck.ts
++++ b/lib/deck.ts
+@@ -14,7 +14,7 @@ import feintClassData from './data/feint-class-data-2026-11-25.json' with { type
+ import Hashids from 'hashids';
+ import {REDUX_MOVES,reduxPlayable,migrateReduxDeck} from './redux.ts';
+ import type {ModMove} from './private-mod-types';
+-import {readMoveOverride} from './move-overrides';
++import {readMoveOverride,resolveMoveTiming} from './move-overrides';
+ 
+ export type Ruleset = 'standard' | 'plus' | 'redux';
+ export const editionPath=(ruleset:Ruleset)=>ruleset==='standard'?'/':`/${ruleset}`;
+@@ -71,7 +71,7 @@ export interface FrameData {
+   measurements:{fps:60;startup?:number;impact?:number;feintPoint?:number;feintToImpact?:number;impactToGoldlink?:number;goldlinkWindow?:number;healthRemovedAt?:number};
+   officialStartup?:number; notes?:string[];
+ }
+-export type Move = RawMove & { id:number; art:string|null; duplicateName:boolean; plusCorrection?:string; plusSwordFallback?:boolean; videoStatsAt?:number; videoStatsDate?:string; standardStatsFromPlus?:boolean; frameData?:FrameData; frameDataIssue?:string; feintTiming?:FeintTiming; startupCorrection?:string; balistafreak?:{ruleset:Ruleset;sheet:string;row:number;sourceName:string}; pocketOverride?:ReturnType<typeof readMoveOverride> };
++export type Move = RawMove & { id:number; art:string|null; duplicateName:boolean; plusCorrection?:string; plusSwordFallback?:boolean; videoStatsAt?:number; videoStatsDate?:string; standardStatsFromPlus?:boolean; frameData?:FrameData; frameDataIssue?:string; feintTiming?:FeintTiming; startupCorrection?:string; balistafreak?:{ruleset:Ruleset;sheet:string;row:number;sourceName:string}; pocketOverride?:ReturnType<typeof readMoveOverride>; pocketOrigin?:Stance };
+ const balistafreakStandard=new Map(balistafreak.moves.map(row=>[row.standardId,row]));
+ const balistafreakPlus=new Map(balistafreak.moves.map(row=>[row.plusId,row]));
+ const preservedPlusIds=new Set<number>(balistafreak.preservedPlusIds);
+@@ -237,6 +237,15 @@ export const MOVES:Move[]=standardMoves.map(move=>{
+     standardStatsFromPlus:true},'standard');
+ }).map(move=>applyBalistafreak(move,'standard'));
+ export const movesFor=(ruleset:Ruleset='standard')=>(ruleset==='redux'?REDUX_MOVES:ruleset==='plus'?PLUS_MOVES:MOVES).map(move=>({...move,pocketOverride:readMoveOverride(ruleset,move.id)}));
++// Keep source records immutable. Only use stance overrides in a stance context.
++export function moveAtStance(move:Move,origin?:Stance|null):Move {
++ const {startup,hit,guard,feint}=resolveMoveTiming(move.pocketOverride,origin??undefined);
++ if(startup===undefined&&hit===undefined&&guard===undefined&&feint===undefined)return move;
++ return {...move,pocketOrigin:origin??undefined,frames:{
++  startup:startup??move.frames.startup,
++  advantage:{hit:hit??move.frames.advantage.hit,guard:guard??move.frames.advantage.guard},
++ },...(feint===undefined?{}:{feintTiming:{fps:30,status:'known',point:feint} as FeintTiming})};
++}
+ // Sword editing uses the available source data without enforcing an unverified
+ // Plus frame minimum. The existing bare-hand restriction remains unchanged.
+ export const isMoveAvailable=(move:Move,ruleset:Ruleset='standard',weapon?:Weapon)=>move.pocketOverride?.available===false?false:move.pocketOverride?.available===true?true:ruleset==='redux'?reduxPlayable(move):ruleset!=='plus'||weapon==='sword'||!move.stance.barehands||move.frames.startup>=12;
+@@ -303,7 +312,7 @@ export function slotConnections(deck:Deck,slot:number):{
+   const origin=slotOrigin(deck,slot);
+   const none={previous:null,current:null,ending:null,nextSequence:null,nextAlternate:null,sequenceExtension:null};
+   if(!origin)return none;
+-  const attack=(index:number,start:Stance):DeckAttack=>({slot:index,origin:start,move:MOVES[deck.slots[index]??-1]??null});
++  const attack=(index:number,start:Stance):DeckAttack=>({slot:index,origin:start,move:MOVES[deck.slots[index]??-1]?moveAtStance(MOVES[deck.slots[index]??-1],start):null});
+   const column=slot%4;
+   const previousOrigin=column===1||column===2?slotOrigin(deck,slot-1):null;
+   const previous=previousOrigin?attack(slot-1,previousOrigin):null;
+@@ -344,7 +353,9 @@ export function nextAttackSlots(deck:Deck,slot:number):number[] {
+   return [...new Set([nextSequence,nextAlternate].flatMap(attack=>attack?[attack.slot]:[]))];
+ }
+ export function hitSide(move:Move, origin:Stance):string {
+-  const side=origin.split('_')[1]; const hits=(move.pocketOverride?.side??move.hits??move.side??'').toLowerCase();
++  const side=origin.split('_')[1]; const hits=(resolveMoveTiming(move.pocketOverride,origin).side??move.hits??move.side??'').toLowerCase();
++  if(hits==='left')return 'Left';
++  if(hits==='right')return 'Right';
+   if(hits==='both')return 'Both';
+   if(hits==='middle')return 'Middle';
+   if(hits==='same')return side==='LEFT'?'Left':'Right';
+diff --git a/lib/move-overrides.ts b/lib/move-overrides.ts
+index 761e1bd..9a5e156 100644
+--- a/lib/move-overrides.ts
++++ b/lib/move-overrides.ts
+@@ -1,5 +1,18 @@
+-import type {Ruleset} from './deck';
+-export type MoveOverride={side?:'Left'|'Right'|'Both'|'Middle';available?:boolean};
++import type {Ruleset, Stance} from './deck';
++export type MoveSide='Left'|'Right'|'Both'|'Middle';
++export type MoveTimingPatch={startup?:number;hit?:number;guard?:number;feint?:number};
++export type StanceMoveOverride=MoveTimingPatch & {side?:MoveSide};
++export type MoveOverride=StanceMoveOverride & {available?:boolean;quadrants?:Partial<Record<Stance,StanceMoveOverride>>};
++
++export function resolveMoveTiming(override?:MoveOverride, stance?:Stance):StanceMoveOverride {
++ const quadrant=stance?override?.quadrants?.[stance]:undefined;
++ const fields=['side','startup','hit','guard','feint'] as const;
++ return Object.fromEntries(fields.flatMap(key=>{
++  const value=quadrant?.[key]??override?.[key];
++  if(key==='side')return ['Left','Right','Both','Middle'].some(side=>side===value)?[[key,value]]:[];
++  return typeof value==='number'&&Number.isFinite(value)&&(key==='hit'||key==='guard'||value>=0)?[[key,value]]:[];
++ })) as StanceMoveOverride;
++}
+ type Store=Record<string,MoveOverride>;
+ export const MOVE_OVERRIDE_KEY='absolver-pocket-move-overrides-v1';
+ export const MOVE_OVERRIDE_EVENT='absolver-move-overrides-changed';
+diff --git a/tests/move-overrides.test.mjs b/tests/move-overrides.test.mjs
+new file mode 100644
+index 0000000..c7acefe
+--- /dev/null
++++ b/tests/move-overrides.test.mjs
+@@ -0,0 +1,28 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readMoveOverride, writeMoveOverride, resolveMoveTiming } from '../lib/move-overrides.ts';
++
++test('quadrants inherit fields independently and preserve signed values', () => {
++ const record = {side:'Left',startup:13,hit:5,guard:-2,quadrants:{
++  FRONT_RIGHT:{side:'Right',startup:15,hit:0,feint:6.5},
++  BACK_LEFT:{guard:-5},
++ }};
++ assert.deepEqual(resolveMoveTiming(record,'FRONT_RIGHT'),{side:'Right',startup:15,hit:0,guard:-2,feint:6.5});
++ assert.deepEqual(resolveMoveTiming(record,'BACK_LEFT'),{side:'Left',startup:13,hit:5,guard:-5});
++ assert.deepEqual(resolveMoveTiming(record),{side:'Left',startup:13,hit:5,guard:-2});
++});
++
++test('storage isolates editions and deleting an override restores the source', () => {
++ const items = new Map();
++ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:key=>items.get(key),setItem:(key,value)=>items.set(key,value)}});
++ Object.defineProperty(globalThis,'window',{configurable:true,value:new EventTarget()});
++ writeMoveOverride('redux',7,{available:false,quadrants:{FRONT_RIGHT:{side:'Right'}}});
++ writeMoveOverride('plus',7,{available:true,side:'Both'});
++ assert.equal(readMoveOverride('standard',7),undefined);
++ assert.equal(resolveMoveTiming(readMoveOverride('redux',7),'FRONT_RIGHT').side,'Right');
++ assert.equal(readMoveOverride('redux',7).available,false);
++ assert.equal(readMoveOverride('plus',7).available,true);
++ writeMoveOverride('redux',7,{});
++ assert.equal(readMoveOverride('redux',7),undefined);
++ assert.equal(readMoveOverride('plus',7).side,'Both');
++});
