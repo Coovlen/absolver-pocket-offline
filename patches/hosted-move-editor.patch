@@ -252,10 +252,10 @@ index 8acf447..8c010f8 100644
    if(hits==='middle')return 'Middle';
    if(hits==='same')return side==='LEFT'?'Left':'Right';
 diff --git a/lib/move-overrides.ts b/lib/move-overrides.ts
-index 761e1bd..9a5e156 100644
+index 761e1bd..f81471a 100644
 --- a/lib/move-overrides.ts
 +++ b/lib/move-overrides.ts
-@@ -1,5 +1,18 @@
+@@ -1,5 +1,20 @@
 -import type {Ruleset} from './deck';
 -export type MoveOverride={side?:'Left'|'Right'|'Both'|'Middle';available?:boolean};
 +import type {Ruleset, Stance} from './deck';
@@ -266,12 +266,14 @@ index 761e1bd..9a5e156 100644
 +
 +export function resolveMoveTiming(override?:MoveOverride, stance?:Stance):StanceMoveOverride {
 + const quadrant=stance?override?.quadrants?.[stance]:undefined;
-+ const fields=['side','startup','hit','guard','feint'] as const;
-+ return Object.fromEntries(fields.flatMap(key=>{
++ const resolved:StanceMoveOverride={};
++ const side=quadrant?.side??override?.side;
++ if(side==='Left'||side==='Right'||side==='Both'||side==='Middle')resolved.side=side;
++ for(const key of ['startup','hit','guard','feint'] as const){
 +  const value=quadrant?.[key]??override?.[key];
-+  if(key==='side')return ['Left','Right','Both','Middle'].some(side=>side===value)?[[key,value]]:[];
-+  return typeof value==='number'&&Number.isFinite(value)&&(key==='hit'||key==='guard'||value>=0)?[[key,value]]:[];
-+ })) as StanceMoveOverride;
++  if(typeof value==='number'&&Number.isFinite(value)&&(key==='hit'||key==='guard'||value>=0))resolved[key]=value;
++ }
++ return resolved;
 +}
  type Store=Record<string,MoveOverride>;
  export const MOVE_OVERRIDE_KEY='absolver-pocket-move-overrides-v1';
